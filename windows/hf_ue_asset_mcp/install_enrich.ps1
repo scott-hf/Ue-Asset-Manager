@@ -24,11 +24,16 @@ $wasHosted = $hosted -and (Test-HfServiceHosted 'ue-asset-enrich')
 
 # Stop a running wrapper through its stop file before replacing it.
 $stop = Join-Path $dst 'enrich.stop'
-$running = Get-Process -Name powershell -ErrorAction SilentlyContinue | Where-Object { $_.Path -and (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)").CommandLine -like '*run_enrich.ps1*' }
-if ($running) {
+# Match only a wrapper started with -File <dst>\run_enrich.ps1: a caller whose command text merely mentions
+# the script name (an ssh -Command probe) must not be killed.
+function Get-EnrichWrapper {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*-File*$dst\run_enrich.ps1*" }
+}
+if (Get-EnrichWrapper) {
     New-Item -ItemType File -Force $stop | Out-Null
     Start-Sleep 8
-    Get-Process -Name powershell -ErrorAction SilentlyContinue | Where-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)").CommandLine -like '*run_enrich.ps1*' } | Stop-Process -Force
+    Get-EnrichWrapper | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 Copy-Item "$src\run_enrich.ps1" $dst -Force
 
