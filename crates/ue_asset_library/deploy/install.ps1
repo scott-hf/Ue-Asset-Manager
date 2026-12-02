@@ -13,9 +13,12 @@ $logFile = 'C:/HF/ue_asset_sanitizer/logs/sanitizer.log'
 New-Item -ItemType Directory -Force $dst | Out-Null
 New-Item -ItemType Directory -Force $logs | Out-Null
 
-$repoWindows = Join-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot))) 'windows'
-$hfs = @($PSScriptRoot, $repoWindows) | ForEach-Object { Join-Path $_ 'hf_services.ps1' } |
-    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+# next to this script (the _deploy copy), else <repo>\windows\ (run from crates\ue_asset_library\deploy)
+$cands = @(Join-Path $PSScriptRoot 'hf_services.ps1')
+$up = $PSScriptRoot
+foreach ($i in 1..3) { if ($up) { $up = Split-Path $up } }
+if ($up) { $cands += Join-Path $up 'windows\hf_services.ps1' }
+$hfs = $cands | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if ($hfs) { . $hfs } elseif (Get-ScheduledTask -TaskName 'HF-Services' -ErrorAction SilentlyContinue) {
     throw "hf-services host present but hf_services.ps1 is missing next to $PSCommandPath (copy windows\hf_services.ps1 there)"
 }
