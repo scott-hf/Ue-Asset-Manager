@@ -155,9 +155,14 @@ with MSYS2 off `PATH`). `-Uninstall` removes it. App id stays `...epic_asset_man
 ### 2.6 Deployment of the sanitizer
 
 `scott-server` has Windows OpenSSH off (port 22 refused); WSL sshd on `:2222` is reachable and can run
-`powershell.exe` on the host. The exe and `sanitizer.json` live in `C:\HF\ue_asset_sanitizer\`; a per-user
-logon task `HFUeAssetSanitizer` runs `--watch`. Deploy/update = copy the new exe to
-`F:\ue_assets_library\_deploy\` and run `_deploy\install.ps1` through
+`powershell.exe` on the host. The exe and `sanitizer.json` live in `C:\HF\ue_asset_sanitizer\`; the
+hf-services daemon `ue-asset-sanitizer` (manifest `~\.hf-services\services.d\ue-asset-sanitizer.toml`, restart
+with 5 s..5 min backoff; formerly the logon task `HFUeAssetSanitizer`) runs `--watch`. Status:
+`python -m hf_services status ue-asset-sanitizer` from the hf-automation `tools` folder. The installer writes
+the manifest through `windows/hf_services.ps1` (copy it next to the installer in `_deploy\`; the MCP
+installers in `_deploy\mcp\` need it too) and falls back to the logon task on a machine without the
+hf-services host. Deploy/update = copy the new exe to `F:\ue_assets_library\_deploy\` and run
+`_deploy\install.ps1` (it parks the running exe as `.old`, copies, and restarts the daemon) through
 `ssh scott-server '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File F:/ue_assets_library/_deploy/install.ps1'`
 (forward slashes; backslashes are eaten by the shell).
 

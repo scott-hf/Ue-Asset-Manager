@@ -50,7 +50,8 @@ hand-rolled `std::net` listener, still no HTTP crate or async runtime).
   compare, else 401). With `--no-auth` (only valid with `--http`, excludes `--token-file`) no bearer
   is required and an `Authorization` header, if sent, is ignored; the server logs `auth: none
   (--no-auth)` at startup. Host/Origin checks, the read-only profile and the caps are unchanged. The
-  hosted HFUeAssetMcp service runs this way (LAN-only, read-only).
+  hosted ue-asset-mcp service (hf-services daemon on scott-server, formerly task HFUeAssetMcp) runs this
+  way (LAN-only, read-only).
 * `--allowed-host <host:port>` (repeatable) adds accepted `Host` values (default: the `--http`
   address); a wrong `Host` or any `Origin` header is 403.
 * `--read-only` (also usable on stdio) hides and refuses `import_assets`, `plan_import`,
