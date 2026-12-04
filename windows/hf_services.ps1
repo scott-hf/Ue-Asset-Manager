@@ -1,6 +1,6 @@
 # hf-services host hand-off for the server-side installers (HF WI-1947 t400). ASCII only (PowerShell 5.1).
-# Deploy: copy this file next to each installer that dot-sources it (F:\ue_assets_library\_deploy\ and
-# F:\ue_assets_library\_deploy\mcp\); the installers look in their own folder, then in parent folders
+# Deploy: copy this file next to each installer that dot-sources it (U:\ue_assets_library\_deploy\ and
+# U:\ue_assets_library\_deploy\mcp\); the installers look in their own folder, then in parent folders
 # and their windows\ subfolders (repo checkout).
 #
 # A machine that runs the hf-services host (scheduled task HF-Services, hf-automation plugin) gets a

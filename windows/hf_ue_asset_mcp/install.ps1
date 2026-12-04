@@ -1,8 +1,8 @@
 # Server-side install of the hosted read-only asset-library MCP service (hf-services daemon ue-asset-mcp,
 # or scheduled task HFUeAssetMcp on a machine without the hf-services host).
 # Run on scott-server (through the WSL ssh route or locally); idempotent, safe to re-run.
-# Cloned from the sanitizer install.ps1 template (F:\ue_assets_library\_deploy\install.ps1).
-# Source files live in F:\ue_assets_library\_deploy\mcp\ (a SUBDIRECTORY: the sanitizer script
+# Cloned from the sanitizer install.ps1 template (U:\ue_assets_library\_deploy\install.ps1).
+# Source files live in U:\ue_assets_library\_deploy\mcp\ (a SUBDIRECTORY: the sanitizer script
 # copies every exe/dll of _deploy itself, so this service must not sit next to it), together with
 # hf_services.ps1 (repo windows\hf_services.ps1).
 # The service is read-only: it never gets --write-overlays and never writes into the library share.
@@ -13,7 +13,7 @@
 param([switch]$NoTask, [switch]$NoCopy)   # -NoTask: copy files only, do not register or start the service
 # -NoCopy: re-register the service only (leave the installed exes alone, e.g. while the enrich task runs)
 $ErrorActionPreference = 'Stop'
-$src = 'F:\ue_assets_library\_deploy\mcp'
+$src = 'U:\ue_assets_library\_deploy\mcp'
 $dst = 'C:\HF\ue_asset_mcp'
 $bundles = Join-Path $dst 'bundles'
 $bind = '192.168.12.201:8433'
@@ -41,7 +41,7 @@ if (-not $NoCopy) {
 
 if ($NoTask) { Write-Output 'service registration skipped'; return }
 
-$svcArgs = @('--http', $bind, '--no-auth', '--read-only', '--library', 'F:/ue_assets_library/library', '--cache',
+$svcArgs = @('--http', $bind, '--no-auth', '--read-only', '--library', 'U:/ue_assets_library/library', '--cache',
     "$dst\catalog.json", '--bundle-dir', $bundles, '--no-generated', '--no-install-log')
 # The service logs to stderr only; it is appended to logs\service.log (rotated over 5 MB: by the host at each
 # start, by this script on the task path). One line per reload at most every 5 minutes, so the file grows slowly.

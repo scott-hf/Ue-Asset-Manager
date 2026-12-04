@@ -20,7 +20,7 @@ $logDir = Join-Path $root 'logs'
 $logFile = Join-Path $logDir 'enrich.log'
 $tmpOut = Join-Path $logDir 'enrich.batch.out'
 $tmpErr = Join-Path $logDir 'enrich.batch.err'
-$library = 'F:/ue_assets_library/library'
+$library = 'U:/ue_assets_library/library'
 $defaultOllama = 'http://192.168.12.136:11434'
 $maxLogBytes = 5MB
 New-Item -ItemType Directory -Force $logDir | Out-Null

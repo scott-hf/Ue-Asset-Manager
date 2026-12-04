@@ -1,6 +1,6 @@
 # Server-side install of the throttled vision-tag enrichment task HFUeAssetEnrich (per-user logon task).
 # Run on scott-server (WSL ssh route or locally); idempotent, safe to re-run. ASCII only (PowerShell 5.1).
-# Source files: F:\ue_assets_library\_deploy\mcp\ (run_enrich.ps1). Needs install.ps1 to have staged
+# Source files: U:\ue_assets_library\_deploy\mcp\ (run_enrich.ps1). Needs install.ps1 to have staged
 # ue_asset_enrich.exe into C:\HF\ue_asset_mcp\ first. An existing enrich.json is kept.
 # -NoStart registers the task without starting it (task path only).
 # hf-services host present (WI-1947): the wrapper is a daemon manifest ue-asset-enrich with restart
@@ -8,7 +8,7 @@
 # HFUeAssetEnrich task is retired. Needs hf_services.ps1 next to this script (repo windows\hf_services.ps1).
 param([switch]$NoStart)
 $ErrorActionPreference = 'Stop'
-$src = 'F:\ue_assets_library\_deploy\mcp'
+$src = 'U:\ue_assets_library\_deploy\mcp'
 $dst = 'C:\HF\ue_asset_mcp'
 $cfg = Join-Path $dst 'enrich.json'
 if (-not (Test-Path -LiteralPath "$dst\ue_asset_enrich.exe")) { throw "missing $dst\ue_asset_enrich.exe: run install.ps1 first" }

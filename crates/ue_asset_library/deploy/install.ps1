@@ -1,7 +1,7 @@
 # Server-side install of the ue_asset_sanitizer service (hf-services daemon ue-asset-sanitizer, or scheduled
 # task HFUeAssetSanitizer on a machine without the hf-services host).
 # Run on scott-server (through ssh or locally); idempotent, safe to re-run.
-# Source of truth: this file; the live copy is F:\ue_assets_library\_deploy\install.ps1 next to
+# Source of truth: this file; the live copy is U:\ue_assets_library\_deploy\install.ps1 next to
 # ue_asset_sanitizer.exe, libwinpthread-1.dll, the first-time sanitizer.json and hf_services.ps1 (repo
 # windows\hf_services.ps1).
 # hf-services host present (WI-1947): the service is a daemon manifest (restart with 5 s..5 min backoff) and
@@ -27,13 +27,13 @@ $wasHosted = $hosted -and (Test-HfServiceHosted 'ue-asset-sanitizer')
 
 if ($wasHosted) {
     # the host would restart a killed exe within seconds: park the running files, copy, then restart below
-    Get-ChildItem F:/ue_assets_library/_deploy/*.exe, F:/ue_assets_library/_deploy/*.dll | ForEach-Object { Move-HfLockedFile (Join-Path $dst $_.Name) }
+    Get-ChildItem U:/ue_assets_library/_deploy/*.exe, U:/ue_assets_library/_deploy/*.dll | ForEach-Object { Move-HfLockedFile (Join-Path $dst $_.Name) }
 } else {
     Get-Process ue_asset_sanitizer -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 1
 }
-Copy-Item F:/ue_assets_library/_deploy/*.exe,F:/ue_assets_library/_deploy/*.dll $dst -Force
-if (-not (Test-Path "$dst\sanitizer.json")) { Copy-Item F:\ue_assets_library\_deploy\sanitizer.json $dst }
+Copy-Item U:/ue_assets_library/_deploy/*.exe,U:/ue_assets_library/_deploy/*.dll $dst -Force
+if (-not (Test-Path "$dst\sanitizer.json")) { Copy-Item U:\ue_assets_library\_deploy\sanitizer.json $dst }
 
 # The service rotates its own log (5 MiB x 6 files by default, rotated files older than 30 days are
 # removed). Belt and braces: drop any stray log file in that folder not touched for 30 days.

@@ -5,5 +5,5 @@ $ErrorActionPreference = 'Continue'   # the exe logs to stderr; Stop would turn 
 $dst = 'C:\HF\ue_asset_mcp'
 $log = Join-Path $dst 'backfill.log'
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-& "$dst\ue_asset_mcp.exe" --library F:/ue_assets_library/library --write-overlays --cache "$dst\catalog.json" --no-generated --no-install-log --selftest *> $log
+& "$dst\ue_asset_mcp.exe" --library U:/ue_assets_library/library --write-overlays --cache "$dst\catalog.json" --no-generated --no-install-log --selftest *> $log
 "exit=$LASTEXITCODE seconds=$([int]$sw.Elapsed.TotalSeconds)" | Add-Content $log
