@@ -925,6 +925,23 @@ impl FabLibraryBox {
         self.update_count();
     }
 
+    /// The Fab library assets (not the store browse results) the page currently holds.
+    pub fn library_assets(&self) -> Vec<egs_api::api::types::fab_library::FabAsset> {
+        let self_ = self.imp();
+        if *self_.browse_mode.borrow() {
+            return Vec::new();
+        }
+        (0..self_.grid_model.n_items())
+            .filter_map(|i| {
+                self_
+                    .grid_model
+                    .item(i)
+                    .and_downcast::<crate::models::fab_data::FabData>()
+            })
+            .filter_map(|d| d.imp().asset.borrow().clone())
+            .collect()
+    }
+
     pub fn refresh_fab_asset(&self, id: &str) {
         let self_ = self.imp();
         for i in 0..self_.grid_model.n_items() {

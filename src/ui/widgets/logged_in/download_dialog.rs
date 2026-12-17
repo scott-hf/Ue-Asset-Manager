@@ -136,6 +136,18 @@ impl VersionEntry {
     }
 }
 
+/// The Fab library asset that belongs to the product identified by `keys`: a shared listing id
+/// decides, else the cleaned name (same rules as local zips).
+fn pick_fab_asset<'a>(assets: &'a [FabAsset], keys: &MatchKeys) -> Option<&'a FabAsset> {
+    assets.iter().find(|a| {
+        let own = MatchKeys::new(
+            merge::fab_listing_id(a).into_iter().collect(),
+            &[a.title.as_str()],
+        );
+        merge::matches_local(&own, keys)
+    })
+}
+
 /// Reduce "UE_5.3", "5.3.2" or "{GUID}" to "5.3" (or `None` when it is not a version).
 fn normalize_engine(raw: &str) -> Option<String> {
     registry::normalize_version(raw)
@@ -298,7 +310,8 @@ impl EpicDownloadDialog {
         if !epic.iter().any(|a| a.id == asset.id) {
             epic.insert(0, asset.clone());
         }
-        let dialog = Self::build(window, dm, Subject::new(epic, None, local, false));
+        let fab = Self::library_fab_asset(&logged_in, &keys);
+        let dialog = Self::build(window, dm, Subject::new(epic, fab, local, false));
         dialog.present_on(window);
         dialog
     }
@@ -331,13 +344,26 @@ impl EpicDownloadDialog {
         data: &AssetData,
     ) -> Self {
         let local = data.locals().into_iter().map(|l| l.entry).collect();
+        let logged_in = window.imp().logged_in_stack.clone();
+        let fab = Self::library_fab_asset(&logged_in, &data.match_keys());
         let dialog = Self::build(
             window,
             dm,
-            Subject::new(data.epic_items(), None, local, false),
+            Subject::new(data.epic_items(), fab, local, false),
         );
         dialog.present_on(window);
         dialog
+    }
+
+    /// The Fab library asset of the same product, if the Fab page knows it. The Epic catalog item
+    /// of a library entry can lag behind the Fab library (new engine releases appear there
+    /// first), so its artifacts are merged into the version list.
+    fn library_fab_asset(
+        logged_in: &crate::ui::widgets::logged_in::EpicLoggedInBox,
+        keys: &MatchKeys,
+    ) -> Option<FabAsset> {
+        let assets = logged_in.imp().fab.library_assets();
+        pick_fab_asset(&assets, keys).cloned()
     }
 
     fn present_on(&self, window: &EpicAssetManagerWindow) {
@@ -1160,5 +1186,91 @@ impl EpicDownloadDialog {
             }
         });
         self.force_close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egs_api::api::types::asset_info::ReleaseInfo;
+    use egs_api::api::types::fab_library::ProjectVersion;
+
+    fn legacy_item(id: &str, versions: &[&str]) -> AssetInfo {
+        AssetInfo {
+            id: id.to_string(),
+            title: Some("City Sample".to_string()),
+            release_info: Some(
+                versions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| ReleaseInfo {
+                        id: Some(format!("{id}-rel-{i}")),
+                        app_id: Some(format!("CitySample_{v}")),
+                        compatible_apps: Some(vec![format!("UE_{v}")]),
+                        version_title: Some(format!("CitySample_{v}")),
+                        ..Default::default()
+                    })
+                    .collect(),
+            ),
+            ..Default::default()
+        }
+    }
+
+    fn fab_asset(title: &str, versions: &[&str]) -> FabAsset {
+        FabAsset {
+            asset_id: format!("fab-{title}"),
+            title: title.to_string(),
+            project_versions: versions
+                .iter()
+                .map(|v| ProjectVersion {
+                    artifact_id: format!("CitySample_{v}"),
+                    engine_versions: vec![format!("UE_{v}")],
+                    target_platforms: vec!["Windows".to_string()],
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    const ALL: [&str; 10] = [
+        "5.0", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.9",
+    ];
+
+    fn ids(subject: &Subject) -> Vec<String> {
+        EpicDownloadDialog::collect_versions(subject)
+            .into_iter()
+            .map(|e| e.id)
+            .collect()
+    }
+
+    /// A library entry whose Epic catalog item only lists 5.0..5.5 offers 5.9 once the Fab
+    /// library asset (5.0..5.9) is merged in.
+    #[test]
+    fn library_entry_offers_fab_library_version_5_9() {
+        let legacy = legacy_item("legacy", &ALL[..6]);
+        let without = Subject::new(vec![legacy.clone()], None, Vec::new(), false);
+        assert!(!ids(&without).contains(&"CitySample_5.9".to_string()));
+        let with = Subject::new(
+            vec![legacy],
+            Some(fab_asset("City Sample", &ALL)),
+            Vec::new(),
+            false,
+        );
+        let got = ids(&with);
+        assert_eq!(got.len(), 10, "{got:?}");
+        assert_eq!(got[0], "CitySample_5.9");
+        assert!(got.contains(&"CitySample_5.0".to_string()));
+    }
+
+    #[test]
+    fn pick_fab_asset_matches_by_name() {
+        let city = fab_asset("City Sample", &ALL);
+        let other = fab_asset("Other Pack", &ALL);
+        let keys = MatchKeys::new(Vec::new(), &["City Sample"]);
+        let list = [other, city];
+        let found = pick_fab_asset(&list, &keys);
+        assert_eq!(found.map(|f| f.title.as_str()), Some("City Sample"));
+        assert!(pick_fab_asset(&list[..1], &keys).is_none());
     }
 }
