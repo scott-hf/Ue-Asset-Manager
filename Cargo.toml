@@ -10,7 +10,7 @@ keywords = ["unreal", "engine", "gamedev", "assets", "epic"]
 categories = ["gui"]
 
 [workspace]
-members = [".", "crates/ue_asset_library", "crates/ue_asset_catalog"]
+members = [".", "crates/ue_asset_library", "crates/ue_asset_catalog", "crates/eam_fab"]
 
 [dependencies]
 ue_asset_library = { path = "crates/ue_asset_library" }
