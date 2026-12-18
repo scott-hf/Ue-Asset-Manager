@@ -131,5 +131,5 @@ cargo clippy --all-features
 - **CI**: Flatpak build on PRs (rust.yml), Clippy with SARIF on main (rust-clippy.yml), release build (release.yml)
 - **App ID**: `io.github.achetagames.epic_asset_manager` (prod) / `.Devel` (dev)
 - **Secrets**: Linux uses D-Bus Secret Service; Windows falls back to insecure GSettings
-- **Windows tests**: `cargo test --bin epic_asset_manager` needs the default gnu toolchain and `PATH=/c/msys64/ucrt64/bin:$PATH` (MSYS2 UCRT64 GTK4 + pkg-config); the msvc toolchain fails on pkg-config
+- **Windows tests**: `cargo test --bin epic_asset_manager` needs the default gnu toolchain and `PATH=/c/msys64/ucrt64/bin:$PATH` (MSYS2 UCRT64 GTK4 + pkg-config); the msvc toolchain fails on pkg-config. The headless `eam_fab` crate has no GTK dependency and needs neither msys2 nor the gnu toolchain: on a host without `/c/msys64` (scott-server) build and test it with `cargo +stable-x86_64-pc-windows-msvc build --release -p eam_fab` / `cargo +stable-x86_64-pc-windows-msvc test -p eam_fab` (the gnu toolchain there fails with `dlltool.exe: program not found`)
 - **Version**: 3.8.6 in Cargo.toml; branch suggests 3.9.0-Fab-UI in progress
