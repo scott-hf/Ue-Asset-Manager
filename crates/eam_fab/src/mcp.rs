@@ -51,6 +51,7 @@ fn tools() -> Value {
                     "vault_only": {"type": "boolean", "description": "Do not copy into a project even if project is set"},
                     "project": {"type": "string", "description": "Path to a .uproject (or its directory)"},
                     "vault_dir": {"type": "string", "description": "Override the vault directory (default EAM_VAULT_DIR or <home>/EpicVault)"},
+                    "zip_dir": {"type": "string", "description": "After the vault download, pack <vault>/<appName>/data into <zip_dir>/<appName>.zip (written as .part, renamed when complete). Point it at the sanitizer import inbox so ue_asset_sanitizer picks the item up."},
                     "dry_run": {"type": "boolean"}
                 },
                 "required": ["id"]
@@ -197,6 +198,7 @@ impl Server {
         req.dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
         req.project = args.get("project").and_then(Value::as_str).map(PathBuf::from);
         req.vault_dir = args.get("vault_dir").and_then(Value::as_str).map(PathBuf::from);
+        req.zip_dir = args.get("zip_dir").and_then(Value::as_str).map(PathBuf::from);
         req.plugin_mode = PluginMode::Auto;
         if req.dry_run {
             let p = Arc::new(Progress::default());

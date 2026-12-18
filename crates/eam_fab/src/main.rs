@@ -13,6 +13,7 @@ USAGE:
   eam_fab download --id <appName|artifactId> [--platform Windows] [--vault-dir DIR]
                    [--project <.uproject>] [--vault-only] [--no-vault] [--overwrite]
                    [--source auto|fab|legacy] [--plugin auto|on|off] [--dry-run]
+                   [--zip-dir <dir>]   also pack the vault data into <dir>/<appName>.zip
   eam_fab mcp                      stdio MCP server (JSON-RPC 2.0)
 
 ENV: EAM_AUTH_FILE (login file), EAM_VAULT_DIR (default vault, else <home>/EpicVault)";
@@ -61,6 +62,7 @@ fn parse_download(mut a: Vec<String>) -> Result<ops::DownloadReq, String> {
             _ => return Err("--plugin must be auto, on or off".into()),
         };
     }
+    r.zip_dir = take(&mut a, "--zip-dir")?.map(PathBuf::from);
     r.vault_only = flag(&mut a, "--vault-only");
     r.no_vault = flag(&mut a, "--no-vault");
     r.overwrite = flag(&mut a, "--overwrite");

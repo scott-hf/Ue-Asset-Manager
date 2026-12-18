@@ -5,5 +5,6 @@ pub mod catalog;
 pub mod download;
 pub mod mcp;
 pub mod ops;
+pub mod pack;
 pub mod paths;
 pub mod versions;

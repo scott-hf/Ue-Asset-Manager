@@ -1,7 +1,7 @@
 //! High level operations shared by the CLI and the MCP server.
 
 use crate::download::{self, Options, Plan, PluginMode, Progress};
-use crate::{auth, catalog};
+use crate::{auth, catalog, pack};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -21,6 +21,9 @@ pub struct DownloadReq {
     pub overwrite: bool,
     pub plugin_mode: PluginMode,
     pub dry_run: bool,
+    /// After the vault download, pack `<vault>/<appName>/data` into `<zip_dir>/<appName>.zip`
+    /// (the sanitizer inbox format; written as `.part`, renamed when complete).
+    pub zip_dir: Option<PathBuf>,
 }
 
 impl DownloadReq {
@@ -36,6 +39,7 @@ impl DownloadReq {
             overwrite: false,
             plugin_mode: PluginMode::Auto,
             dry_run: false,
+            zip_dir: None,
         }
     }
 }
@@ -81,6 +85,9 @@ pub async fn list_versions(query: &str, deep: bool) -> Result<Value> {
 }
 
 pub async fn run_download(req: &DownloadReq, progress: Arc<Progress>) -> Result<Value> {
+    if req.zip_dir.is_some() && req.no_vault {
+        bail!("zip_dir needs the vault copy; it cannot be combined with no_vault");
+    }
     progress.set_phase("login");
     let mut s = auth::connect().await?;
     progress.set_phase("resolving");
@@ -107,10 +114,13 @@ pub async fn run_download(req: &DownloadReq, progress: Arc<Progress>) -> Result<
             "total_size": plan.total_size,
             "vault_path": vault.join(&plan.app_name).join("data").display().to_string(),
             "project_path": proj.map(|p| p.display().to_string()),
+            "zip_path": zip_path_preview(req.zip_dir.as_deref(), &plan.app_name)?,
         }));
     }
+    // Fail on an unusable name before the (possibly huge) download, not after it.
+    zip_path_preview(req.zip_dir.as_deref(), &plan.app_name)?;
     let opts = Options {
-        vault_dir: vault,
+        vault_dir: vault.clone(),
         project_dir: proj,
         no_vault: req.no_vault,
         overwrite: req.overwrite,
@@ -118,7 +128,24 @@ pub async fn run_download(req: &DownloadReq, progress: Arc<Progress>) -> Result<
     };
     let source = src.name();
     let app = plan.app_name.clone();
-    let sum = download::execute(&dms, plan, &opts, progress).await?;
+    let sum = download::execute(&dms, plan, &opts, progress.clone()).await?;
+    let zip = match &req.zip_dir {
+        Some(zd) => {
+            progress.set_phase("zipping");
+            let data = vault.join(&app).join("data");
+            let (zd, app2) = (zd.clone(), app.clone());
+            let p = tokio::task::spawn_blocking(move || pack::pack_dir(&data, &zd, &app2))
+                .await
+                .map_err(|e| anyhow::anyhow!("zip task failed: {e}"))??;
+            eprintln!(
+                "[eam_fab] packed {} files into {}",
+                p.files,
+                p.zip_path.display()
+            );
+            Some(p)
+        }
+        None => None,
+    };
     Ok(json!({
         "ok": true,
         "event": "result",
@@ -131,5 +158,15 @@ pub async fn run_download(req: &DownloadReq, progress: Arc<Progress>) -> Result<
         "project_files_copied": sum.project_files_copied,
         "vault_path": sum.vault_path,
         "project_path": sum.project_path,
+        "zip_path": zip.as_ref().map(|p| p.zip_path.display().to_string()),
+        "zip_files": zip.as_ref().map(|p| p.files),
+        "zip_bytes": zip.as_ref().map(|p| p.zip_bytes),
     }))
+}
+
+fn zip_path_preview(zip_dir: Option<&std::path::Path>, app: &str) -> Result<Option<String>> {
+    match zip_dir {
+        Some(d) => Ok(Some(pack::zip_target(d, app)?.display().to_string())),
+        None => Ok(None),
+    }
 }

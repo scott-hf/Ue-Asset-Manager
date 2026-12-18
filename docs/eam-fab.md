@@ -52,6 +52,7 @@ query need one `--deep` run first (about 2000 catalog lookups, cached).
 eam_fab download --id CitySample_5.9 [--platform Windows] [--vault-dir DIR]
                  [--project <.uproject>] [--vault-only] [--no-vault] [--overwrite]
                  [--source auto|fab|legacy] [--plugin auto|on|off] [--dry-run]
+                 [--zip-dir DIR]
 ```
 
 - Files are assembled into `<vault>/<appName>/data/` (`manifest.json` and the
@@ -65,6 +66,19 @@ eam_fab download --id CitySample_5.9 [--platform Windows] [--vault-dir DIR]
   Plugins (a `.uplugin` at a plugin root, no `Content/`) go to `Plugins/<Name>/`;
   override detection with `--plugin on|off`. `--vault-only` ignores `--project`.
   `--no-vault` extracts straight into the project (non-plugins only).
+- `--zip-dir DIR` (MCP: `zip_dir`): once the vault download has completed,
+  pack `<vault>/<appName>/data` into `DIR/<appName>.zip` (paths relative to
+  `data/`, `/` separators, stored without compression, zip64 for files over
+  4 GiB). This is the format the `ue_asset_sanitizer` service takes: point DIR
+  at its import inbox. The zip is written as `<appName>.zip.part` and renamed
+  to `.zip` only when complete (the sanitizer ignores `.part` and waits for a
+  `.zip` to stop changing, `crates/ue_asset_library/src/pipeline.rs`), so a
+  partial archive is never claimed; a failed pack removes the `.part`. An
+  existing `<appName>.zip` is replaced. Needs the vault copy, so it is refused
+  together with `--no-vault`. The result JSON gains `zip_path`, `zip_files` and
+  `zip_bytes` (null without `--zip-dir`); `--dry-run` reports the planned
+  `zip_path`. A re-run after a failed pack resumes cheaply (vault files are
+  skipped) and only repeats the zip step.
 - Names from the manifest are validated: absolute paths, `..`, `.`, `:` and NUL
   are refused.
 - `--dry-run` resolves the manifest and prints file count and sizes, writing
@@ -80,7 +94,7 @@ eam_fab download --id CitySample_5.9 [--platform Windows] [--vault-dir DIR]
 2024-11-05 and newer). Tools:
 
 - `fab_list_versions {query: string, deep?: bool}` - same JSON as `list-versions`.
-- `fab_download {id: string, platform?: string, vault_only?: bool, project?: string, vault_dir?: string, dry_run?: bool}`
+- `fab_download {id: string, platform?: string, vault_only?: bool, project?: string, vault_dir?: string, zip_dir?: string, dry_run?: bool}`
   - `dry_run` returns the dry-run JSON at once. Otherwise a background job
   starts and `{ok, job_id, state:"running"}` comes back.
 - `fab_download_status {job_id: string}` - `state` is `running` (with progress
