@@ -6,7 +6,8 @@ use std::io::{Read, Seek};
 use zip::ZipArchive;
 
 pub const MAX_ENTRIES: usize = 200_000;
-pub const MAX_UNCOMPRESSED: u64 = 50 * 1024 * 1024 * 1024;
+/// 200 GiB: whole-project drops such as CitySample 5.9 are ~104 GiB uncompressed.
+pub const MAX_UNCOMPRESSED: u64 = 200 * 1024 * 1024 * 1024;
 pub const MAX_PATH_LEN: usize = 400;
 
 /// One validated archive entry with a normalised, `/`-separated relative path.
