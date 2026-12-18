@@ -79,6 +79,8 @@ eam_fab download --id CitySample_5.9 [--platform Windows] [--vault-dir DIR]
   `zip_bytes` (null without `--zip-dir`); `--dry-run` reports the planned
   `zip_path`. A re-run after a failed pack resumes cheaply (vault files are
   skipped) and only repeats the zip step.
+- `--zip-dir` is for loose asset packs only. A whole Epic project (e.g. CitySample)
+  is not sanitized: omit `--zip-dir` and stage the vault `data/` folder directly.
 - Names from the manifest are validated: absolute paths, `..`, `.`, `:` and NUL
   are refused.
 - `--dry-run` resolves the manifest and prints file count and sizes, writing
