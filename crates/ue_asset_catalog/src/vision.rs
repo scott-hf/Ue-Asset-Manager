@@ -26,6 +26,9 @@ pub const PROMPT_VERSION: u32 = 1;
 pub const DEFAULT_MODEL: &str = "qwen3-vl:8b";
 pub const DEFAULT_OLLAMA_URL: &str = "http://192.168.12.136:11434";
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// Context window per request. One thumbnail prompt plus its short JSON answer fits well inside; the
+/// host default (32k) costs GPU memory that the other models on the box need.
+const NUM_CTX: u32 = 8192;
 const MAX_TAGS: usize = 8;
 const MAX_DESCRIPTION: usize = 240;
 
@@ -118,7 +121,7 @@ pub fn build_request(model: &str, prompt: &str, image: &[u8]) -> Value {
         "stream": false,
         "format": "json",
         "think": false,
-        "options": {"temperature": 0},
+        "options": {"temperature": 0, "num_ctx": NUM_CTX},
     })
 }
 
@@ -363,6 +366,7 @@ mod tests {
         let req = srv.requests.lock().unwrap()[0].clone();
         assert!(req.starts_with("POST /api/generate HTTP/1.1"));
         assert!(req.contains("\"think\":false"));
+        assert!(req.contains("\"num_ctx\":8192"));
     }
 
     /// Needs the real Ollama box on scott-zap; run with `-- --ignored`.
