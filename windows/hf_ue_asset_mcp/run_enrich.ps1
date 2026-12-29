@@ -10,6 +10,10 @@
 # Log: C:\HF\ue_asset_mcp\logs\enrich.log (UTC timestamps, rotated at 5 MB to enrich.log.1).
 # ue_asset_enrich is resumable (same model + prompt is skipped), so restarting never redoes work.
 # The wrapper and the child run at BelowNormal priority. No secrets are involved.
+# Alert: "running but no progress" (a batch with described=0 and failed>0 or no result line, or Ollama
+# unreachable 3 times in a row) raises the fleet's keyed notification ue_asset_enrich_no_progress
+# (hf-automation notify_post, DOC-0242, found via HF_GIT_ROOT from the hf-services host); a batch that
+# describes something, or an empty queue, clears it. enrich.alert marks a raised alert across restarts.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = 'C:\HF\ue_asset_mcp'
@@ -23,6 +27,9 @@ $tmpErr = Join-Path $logDir 'enrich.batch.err'
 $library = 'U:/ue_assets_library/library'
 $defaultOllama = 'http://192.168.12.136:11434'
 $maxLogBytes = 5MB
+$alertKey = 'ue_asset_enrich_no_progress'
+$alertFile = Join-Path $root 'enrich.alert'
+$notifyPost = if ($env:HF_GIT_ROOT) { Join-Path $env:HF_GIT_ROOT 'claude-plugin-hf-automation\tools\wi-helpers\notify_post.py' } else { '' }
 New-Item -ItemType Directory -Force $logDir | Out-Null
 
 function Write-Log([string]$msg) {
@@ -121,6 +128,37 @@ function Parse-Done($lines) {
     return $r
 }
 
+# Posts through the fleet's one notification client. Never stops the wrapper; returns $true when accepted.
+function Send-Alert([string]$state, [string]$title, [string]$text) {
+    try {
+        if ($notifyPost -eq '' -or -not (Test-Path -LiteralPath $notifyPost)) { throw 'notify_post.py not found (HF_GIT_ROOT)' }
+        $null = & python $notifyPost --key $alertKey --state $state --title $title --text $text
+        if ($LASTEXITCODE -ne 0) { throw "notify_post exit $LASTEXITCODE" }
+        return $true
+    } catch { Write-Log "alert $state not posted: $($_.Exception.Message)"; return $false }
+}
+
+# Raise is an upsert, repeated on every bad batch (also retries a failed post). Clear posts only when raised.
+function Set-NoProgressAlert([string]$detail) {
+    try { Set-Content -LiteralPath $alertFile -Value $detail -Encoding ASCII } catch { }
+    $null = Send-Alert 'raise' 'UE asset describer is making no progress' "$detail See $logFile."
+}
+
+function Clear-NoProgressAlert([string]$detail) {
+    if (-not (Test-Path -LiteralPath $alertFile)) { return }
+    if (Send-Alert 'clear' 'UE asset describer recovered' $detail) {
+        Remove-Item -LiteralPath $alertFile -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# One finished batch (a Parse-Done result): raise on zero progress, clear on progress or an empty queue.
+function Update-Health($r) {
+    if (-not $r.found) { Set-NoProgressAlert 'The last batch ended without a result line.' }
+    elseif ($r.described -gt 0) { Clear-NoProgressAlert "Last batch described $($r.described), failed $($r.failed)." }
+    elseif ($r.failed -gt 0) { Set-NoProgressAlert "Last batch described 0, failed $($r.failed)." }
+    else { Clear-NoProgressAlert 'Nothing left to describe.' }
+}
+
 # Cheap estimate (a dry run reads every thumbnail and takes many minutes): thumbnails listed in the
 # <zip>.assets.json overlays minus items already in the <zip>.vision.json overlays. Only an estimate
 # (ignores model/prompt changes and the pack filter match rules); batch results keep it current.
@@ -153,6 +191,7 @@ Write-Log "wrapper start pid=$PID"
 $inWindowPrev = $null
 $remaining = -1
 $noProgress = 0
+$unreachable = 0
 $exitReason = 'stop file'
 try {
     while ($true) {
@@ -170,9 +209,12 @@ try {
         }
         if (-not (Test-Ollama $c.ollama_url)) {
             Write-Log "ollama unreachable at $($c.ollama_url), sleeping 300 s"
+            $unreachable++
+            if ($unreachable -ge 3 -and $remaining -ne 0) { Set-NoProgressAlert "Ollama unreachable at $($c.ollama_url), $unreachable tries in a row." }
             if (-not (Sleep-Checked 300)) { break }
             continue
         }
+        $unreachable = 0
         if ($remaining -lt 0) {
             $remaining = Get-RemainingEstimate $c
             Write-Log "remaining estimate at window start: $remaining (thumbnails in overlays minus described)"
@@ -189,6 +231,7 @@ try {
                 Write-Log ('  ' + $l.Substring(0, [Math]::Min($l.Length, 200)))
             }
         }
+        Update-Health $r
         if (-not $r.found) {
             Write-Log "batch exit $($res.exit) without result line, secs=$secs"
             $noProgress++
