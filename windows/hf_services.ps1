@@ -27,7 +27,13 @@ function Get-HfServicesTool {
 function Test-HfServicesHost { return [bool](Get-HfServicesTool) }
 
 function Test-HfServiceHosted([string]$Name) {
-    return Test-Path -LiteralPath (Join-Path $env:USERPROFILE ".hf-services\services.d\$Name.toml")
+    # register.is_hosted counts the shipped definitions too; the per-machine toml alone misses them (2026-12-30).
+    $tool = Get-HfServicesTool
+    if (-not $tool) { return $false }
+    Push-Location $tool.Tools
+    try { $out = & $tool.Python -c 'import sys; from hf_services.register import is_hosted; print(is_hosted(sys.argv[1]))' $Name; $rc = $LASTEXITCODE } finally { Pop-Location }
+    if ($rc -ne 0) { throw "hf-services is_hosted $Name failed (exit $rc)" }
+    return "$out".Trim() -eq 'True'
 }
 
 # A running exe cannot be overwritten but can be renamed: park it as <exe>.old so a new copy can land while
