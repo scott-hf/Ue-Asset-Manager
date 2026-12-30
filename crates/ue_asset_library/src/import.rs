@@ -3,6 +3,7 @@
 use crate::asset_index::{closure, under_content, AssetIndex, PackageInfo};
 use crate::error::{ImportError, NeedsReview};
 use crate::harden::{check_paths, under_root, EntryInfo};
+use crate::keepbuf::{self, KeepBuf};
 use crate::library::LibraryEntry;
 use crate::sidecar::Kind;
 use crate::util::{compact_utc, move_file, sha256_file, unique_token, unix_secs};
@@ -13,7 +14,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -48,11 +49,10 @@ pub struct Selection {
     pub include_deps: bool,
 }
 
-type Zip = ZipArchive<BufReader<File>>;
+type Zip = ZipArchive<KeepBuf<File>>;
 
 pub(crate) fn open_zip(entry: &LibraryEntry) -> Result<Zip, ImportError> {
-    let f = File::open(&entry.zip_path)?;
-    Ok(ZipArchive::new(BufReader::with_capacity(1 << 20, f))?)
+    Ok(ZipArchive::new(keepbuf::open(&entry.zip_path)?)?)
 }
 
 /// Validate every entry again and check the sidecar contract.

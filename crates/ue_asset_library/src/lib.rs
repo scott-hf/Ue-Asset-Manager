@@ -12,6 +12,7 @@ pub mod config;
 pub mod error;
 pub mod harden;
 pub mod import;
+mod keepbuf;
 pub mod layout;
 pub mod lease;
 pub mod library;

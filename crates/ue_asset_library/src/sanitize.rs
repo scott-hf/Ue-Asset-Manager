@@ -2,13 +2,14 @@
 
 use crate::error::{NeedsReview, SanitizeError};
 use crate::harden::scan_entries;
+use crate::keepbuf;
 use crate::layout::{plan_layout, Layout};
 use crate::name::clean_name_ranged;
 use crate::sidecar::{Kind, Sidecar, SCHEMA_VERSION};
 use crate::util::{is_busy_error, rfc3339_utc, sha256_file, slugify, unique_token, unix_secs};
 use std::cell::Cell;
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Seek, Write};
+use std::io::{BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use zip::result::ZipError;
@@ -160,8 +161,7 @@ impl<W: Seek> Seek for PosWriter<W> {
 }
 
 fn write_zip(src: &Path, layout: &Layout, tmp: &Path) -> Result<(), SanitizeError> {
-    let mut archive = ZipArchive::new(BufReader::with_capacity(1 << 20, File::open(src)?))
-        .map_err(map_open_error)?;
+    let mut archive = ZipArchive::new(keepbuf::open(src)?).map_err(map_open_error)?;
     let at = Rc::new(Cell::new(0u64));
     let out = PosWriter {
         inner: BufWriter::with_capacity(1 << 20, File::create(tmp)?),
@@ -213,7 +213,7 @@ fn write_zip(src: &Path, layout: &Layout, tmp: &Path) -> Result<(), SanitizeErro
     drop(file);
     // Integrity check: the finished zip must reopen with the expected entry count, and every
     // central record must carry the size of its source entry.
-    let mut check = ZipArchive::new(BufReader::new(File::open(tmp)?))
+    let mut check = ZipArchive::new(keepbuf::open(tmp)?)
         .map_err(|e| SanitizeError::Io(format!("verify: {e}")))?;
     if check.len() != layout.renames.len() {
         return Err(SanitizeError::Io(format!(
@@ -272,8 +272,7 @@ pub(crate) fn sanitize_zip_with(
     let stem = crate::archive::source_stem(&file_name);
 
     // Open first: a truncated zip is reported before any hashing work.
-    let mut archive = ZipArchive::new(BufReader::with_capacity(1 << 20, File::open(src)?))
-        .map_err(map_open_error)?;
+    let mut archive = ZipArchive::new(keepbuf::open(src)?).map_err(map_open_error)?;
     let sha = match ov {
         Some(o) => o.sha256.clone(),
         None => sha256_file(src)?,
