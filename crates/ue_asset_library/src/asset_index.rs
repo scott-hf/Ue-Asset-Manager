@@ -530,14 +530,12 @@ pub fn read_thumbnail(
     let want = game_path.to_ascii_lowercase();
     let mut found: Option<(usize, String)> = None;
     for i in 0..zip.len() {
-        let name = {
-            let f = zip.by_index_raw(i)?;
-            if f.is_dir() {
-                continue;
-            }
-            f.name().to_string()
+        // Names come from the central directory already in memory. `by_index_raw` here would seek to every
+        // local header, and each seek refills `open_zip`'s 1 MiB buffer (147 GB read per 30 s on a big pack).
+        let Some(name) = zip.name_for_index(i).filter(|n| !n.ends_with(['/', '\\'])) else {
+            continue;
         };
-        let Ok(path) = normalize_name(&name) else {
+        let Ok(path) = normalize_name(name) else {
             continue;
         };
         if !matches!(ext_lower(&path).as_str(), "uasset" | "umap") {
