@@ -56,6 +56,7 @@ pub mod http_server;
 pub mod import;
 pub mod install_log;
 pub mod mcp;
+pub mod quarantine;
 pub mod release;
 pub mod search;
 pub mod selftest;

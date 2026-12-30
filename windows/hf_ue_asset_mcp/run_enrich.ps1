@@ -116,13 +116,14 @@ function Invoke-Enrich([string[]]$extra, $c) {
 }
 
 function Parse-Done($lines) {
-    $r = @{ described = 0; failed = 0; no_thumbnail = 0; already_done = 0; planned = 0; found = $false }
+    $r = @{ described = 0; failed = 0; no_thumbnail = 0; already_done = 0; planned = 0; quarantined = 0; found = $false }
     foreach ($l in $lines) {
-        if ($l -match '^done: (\d+) pack\(s\), (\d+) described, (\d+) failed, (\d+) without thumbnail, (\d+) already done(, (\d+) planned)?') {
+        if ($l -match '^done: (\d+) pack\(s\), (\d+) described, (\d+) failed, (\d+) without thumbnail, (\d+) already done(, (\d+) planned)?(, (\d+) quarantined)?') {
             $r.found = $true
             $r.described = [int]$Matches[2]; $r.failed = [int]$Matches[3]
             $r.no_thumbnail = [int]$Matches[4]; $r.already_done = [int]$Matches[5]
             if ($Matches[7]) { $r.planned = [int]$Matches[7] }
+            if ($Matches[9]) { $r.quarantined = [int]$Matches[9] }
         }
     }
     return $r
@@ -160,7 +161,7 @@ function Update-Health($r) {
 }
 
 # Cheap estimate (a dry run reads every thumbnail and takes many minutes): thumbnails listed in the
-# <zip>.assets.json overlays minus items already in the <zip>.vision.json overlays. Only an estimate
+# <zip>.assets.json overlays minus items in the <zip>.vision.json overlays or in vision_quarantine. Only an estimate
 # (ignores model/prompt changes and the pack filter match rules); batch results keep it current.
 function Get-RemainingEstimate($c) {
     $total = 0; $done = 0
@@ -172,6 +173,12 @@ function Get-RemainingEstimate($c) {
         }
         foreach ($f in @(Get-ChildItem -LiteralPath $lib -Filter '*.vision.json' | Where-Object { $_.Name -like $filter })) {
             $done += [regex]::Matches([IO.File]::ReadAllText($f.FullName), '"category":').Count
+        }
+        $quar = Join-Path $lib 'vision_quarantine'
+        if (Test-Path -LiteralPath $quar) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $quar -Filter '*.json' | Where-Object { $_.Name -like $filter })) {
+                $done += [regex]::Matches([IO.File]::ReadAllText($f.FullName), '"quarantined": true').Count
+            }
         }
     } catch { Write-Log "remaining estimate failed: $($_.Exception.Message)"; return 0 }
     return [Math]::Max(0, $total - $done)
@@ -227,7 +234,7 @@ try {
         $r = Parse-Done $res.lines
         if ($res.stopped) { Write-Log "batch ended by stop file after $secs s (in-flight asset discarded)"; break }
         foreach ($l in $res.lines) {
-            if ($l -match 'skipped:|thumbnail not readable|^warning:|ue_asset_enrich:') {
+            if ($l -match 'skipped:|quarantined after|thumbnail not readable|^warning:|ue_asset_enrich:') {
                 Write-Log ('  ' + $l.Substring(0, [Math]::Min($l.Length, 200)))
             }
         }
@@ -237,7 +244,7 @@ try {
             $noProgress++
         } else {
             if ($remaining -ge 0) { $remaining = [Math]::Max(0, $remaining - $r.described) }
-            Write-Log ("batch limit={0} described={1} failed={2} no_thumbnail={3} already_done={4} secs={5} remaining~{6}" -f $eff, $r.described, $r.failed, $r.no_thumbnail, $r.already_done, $secs, $remaining)
+            Write-Log ("batch limit={0} described={1} failed={2} no_thumbnail={3} already_done={4} secs={5} remaining~{6} quarantined={7}" -f $eff, $r.described, $r.failed, $r.no_thumbnail, $r.already_done, $secs, $remaining, $r.quarantined)
             if ($r.described -eq 0 -and $r.failed -eq 0) {
                 Write-Log "nothing left to describe, idle $($c.idle_s) s"
                 $remaining = 0

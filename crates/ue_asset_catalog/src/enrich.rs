@@ -1,10 +1,12 @@
 //! `ue_asset_enrich`: describe the editor thumbnails of library assets with an Ollama vision model
 //! and cache the result in `<zip>.vision.json` overlays. Opt-in, serial (one request at a time:
 //! the shared Ollama box runs with `OLLAMA_NUM_PARALLEL=1`), resumable, never part of the MCP
-//! server. A failure on one asset is logged and skipped.
+//! server. A failure on one asset is logged and skipped; an asset that keeps failing is quarantined
+//! (see `quarantine.rs`).
 
 use crate::catalog::{Catalog, LoadOptions, PackStatus};
-use crate::vision::{self, VisionItem, VisionOverlay};
+use crate::quarantine::{self, Quarantine, MAX_ATTEMPTS};
+use crate::vision::{self, DescribeError, VisionItem, VisionOverlay};
 use std::path::PathBuf;
 use ue_asset_library::LibraryEntry;
 
@@ -19,7 +21,7 @@ OPTIONS:
   --pack <id|name>    Only packs matching this id prefix, slug or name part.
   --limit <n>         Describe at most n assets in this run (default: all).
   --dry-run           Only list what would be done; no model calls, nothing written.
-  --force             Redo assets that already have a description for this model and prompt.
+  --force             Redo described and quarantined assets.
   --ollama-url <url>  Ollama server (default env OLLAMA_URL or http://192.168.12.136:11434).
   --model <name>      Vision model (default env OLLAMA_MODEL or qwen3-vl:8b).
   --no-build          Do not build missing asset indexes (use overlays/cache only).
@@ -28,7 +30,9 @@ OPTIONS:
   --help
 
 Assets are described one at a time (120 s timeout each). Re-running resumes: assets already in
-the overlay for the same model and prompt version are skipped.";
+the overlay for the same model and prompt version are skipped. An asset that fails in 3 runs is
+quarantined: skipped from then on, with its error and thumbnail in <library>/vision_quarantine/.
+Delete its record there (or use --force) to try it again.";
 
 #[derive(Clone, Debug)]
 pub struct EnrichOptions {
@@ -99,7 +103,7 @@ pub fn parse_args(args: &[String]) -> Result<Parsed, String> {
 /// Reads one thumbnail (PNG/JPEG bytes) from a library entry.
 pub type ThumbnailFn<'a> = dyn Fn(&LibraryEntry, &str) -> Result<Option<Vec<u8>>, String> + 'a;
 /// Describes one image for a prompt.
-pub type DescribeFn<'a> = dyn Fn(&str, &[u8]) -> Result<VisionItem, String> + 'a;
+pub type DescribeFn<'a> = dyn Fn(&str, &[u8]) -> Result<VisionItem, DescribeError> + 'a;
 
 /// What to call; injectable so tests need neither a zip with thumbnails nor Ollama.
 pub struct Backend<'a> {
@@ -114,6 +118,8 @@ pub struct EnrichReport {
     pub no_thumbnail: usize,
     pub described: usize,
     pub failed: usize,
+    /// Assets in quarantine, skipped or added in this run.
+    pub quarantined: usize,
     /// Dry run: `<pack id> <game_path>` lines.
     pub planned: Vec<String>,
     pub overlays_written: Vec<PathBuf>,
@@ -155,6 +161,7 @@ pub fn run(
     }
 
     let mut rep = EnrichReport::default();
+    let mut failures: Vec<(usize, &str, DescribeError)> = Vec::new();
     let mut budget = opts.limit.unwrap_or(usize::MAX);
     for (pi, pack) in catalog.packs.iter().enumerate() {
         if budget == 0 {
@@ -173,12 +180,17 @@ pub fn run(
         let mut overlay = vision::load(&pack.entry)
             .filter(|o| o.is_current(&opts.model))
             .unwrap_or_else(|| VisionOverlay::new(&opts.model));
+        let mut quarantine = Quarantine::load(&pack.entry, &opts.model);
         for pkg in index.packages.iter().filter(|p| p.has_thumbnail) {
             if budget == 0 {
                 break;
             }
             if !opts.force && overlay.items.contains_key(&pkg.game_path) {
                 rep.already_done += 1;
+                continue;
+            }
+            if !opts.force && quarantine.contains(&pkg.game_path) {
+                rep.quarantined += 1;
                 continue;
             }
             let bytes = match (backend.read_thumbnail)(&pack.entry, &pkg.game_path) {
@@ -193,6 +205,7 @@ pub fn run(
                         pack.id, pkg.game_path
                     ));
                     rep.failed += 1;
+                    failures.push((pi, &pkg.game_path, DescribeError::Service(e)));
                     continue;
                 }
             };
@@ -230,15 +243,60 @@ pub fn run(
                         rep.overlays_written.push(path);
                     }
                     rep.described += 1;
+                    if quarantine.items.remove(&pkg.game_path).is_some() {
+                        save_quarantine(&pack.entry, &quarantine)?;
+                        quarantine::remove_thumbnail(&pack.entry, &pkg.game_path);
+                    }
                 }
                 Err(e) => {
                     log(&format!("{} {}: skipped: {e}", pack.id, pkg.game_path));
                     rep.failed += 1;
+                    failures.push((pi, &pkg.game_path, e));
                 }
             }
         }
     }
+    if opts.dry_run {
+        return Ok(rep);
+    }
+
+    // A failure counts against the asset only when the model is known to work: something was
+    // described in this run, or the model answered and this was all that was left (a last failing
+    // asset would otherwise stay in the queue for ever). An outage must not quarantine good assets.
+    let queue_done = budget > 0;
+    failures.retain(|(_, _, e)| {
+        rep.described > 0 || (queue_done && matches!(e, DescribeError::Answer(_)))
+    });
+    for group in failures.chunk_by(|a, b| a.0 == b.0) {
+        let pack = &catalog.packs[group[0].0];
+        let mut quarantine = Quarantine::load(&pack.entry, &opts.model);
+        for (_, game_path, e) in group {
+            if !quarantine.record_failure(game_path, &e.to_string()) {
+                continue;
+            }
+            rep.quarantined += 1;
+            log(&format!(
+                "{} {game_path}: quarantined after {MAX_ATTEMPTS} failed attempts: {e}",
+                pack.id
+            ));
+            if let Ok(Some(image)) = (backend.read_thumbnail)(&pack.entry, game_path) {
+                if let Err(e) = quarantine::save_thumbnail(&pack.entry, game_path, &image) {
+                    log(&format!("warning: quarantine thumbnail not written: {e}"));
+                }
+            }
+        }
+        save_quarantine(&pack.entry, &quarantine)?;
+    }
     Ok(rep)
+}
+
+fn save_quarantine(entry: &LibraryEntry, quarantine: &Quarantine) -> Result<(), String> {
+    quarantine.save(entry).map_err(|e| {
+        format!(
+            "cannot write {}: {e}",
+            quarantine::record_path(entry).display()
+        )
+    })
 }
 
 /// The real backend: thumbnails from the zip, descriptions from Ollama.
@@ -310,7 +368,7 @@ mod tests {
         let read = |_: &LibraryEntry, _: &str| Ok(Some(vec![1u8, 2, 3]));
         let describe = |_: &str, _: &[u8]| {
             *calls.borrow_mut() += 1;
-            Err("must not be called".to_string())
+            Err(DescribeError::Service("must not be called".to_string()))
         };
         let mut lines = Vec::new();
         let mut o = opts(&lib);
@@ -339,7 +397,7 @@ mod tests {
         let describe = |prompt: &str, _: &[u8]| {
             seen.borrow_mut().push(prompt.to_string());
             if prompt.contains("SM_Barrel") {
-                Err("model said nothing".to_string())
+                Err(DescribeError::Answer("model said nothing".to_string()))
             } else {
                 Ok(VisionItem {
                     description: "A wooden crate.".into(),
@@ -381,6 +439,93 @@ mod tests {
         let o: VisionOverlay = serde_json::from_str(&std::fs::read_to_string(&path).unwrap())
             .unwrap_or(VisionOverlay::new("x"));
         assert!(o.model == "other" || o.model == "test-model");
+    }
+
+    fn crate_item() -> VisionItem {
+        VisionItem {
+            description: "A wooden crate.".into(),
+            tags: vec!["crate".into()],
+            category: "prop".into(),
+        }
+    }
+
+    #[test]
+    fn a_failing_asset_is_quarantined_after_max_attempts_and_can_be_released() {
+        let (_t, lib) = library();
+        let read = |_: &LibraryEntry, _: &str| Ok(Some(vec![7u8; 4]));
+        let calls = RefCell::new(0u32);
+        let describe = |prompt: &str, _: &[u8]| {
+            if prompt.contains("SM_Barrel") {
+                *calls.borrow_mut() += 1;
+                Err(DescribeError::Answer("no usable JSON".into()))
+            } else {
+                Ok(crate_item())
+            }
+        };
+        let backend = Backend {
+            read_thumbnail: &read,
+            describe: &describe,
+        };
+        let mut lines = Vec::new();
+        for n in 1..=MAX_ATTEMPTS {
+            let rep = run(&opts(&lib), &backend, &mut |l| lines.push(l.to_string())).unwrap();
+            assert_eq!(rep.failed, 1);
+            assert_eq!(rep.quarantined, usize::from(n == MAX_ATTEMPTS));
+        }
+        assert!(lines
+            .iter()
+            .any(|l| l.contains("SM_Barrel: quarantined after 3")));
+        let dir = lib.join(quarantine::DIR);
+        let record = dir.join("props.aaaaaaaaaaaa.zip.json");
+        let text = std::fs::read_to_string(&record).unwrap();
+        // run_enrich.ps1 counts this exact text for its remaining estimate.
+        assert!(text.contains("\"quarantined\": true"));
+        assert!(text.contains("no usable JSON"));
+        let image = dir.join("props.aaaaaaaaaaaa.zip/Game__Props__SM_Barrel.png");
+        assert_eq!(std::fs::read(&image).unwrap(), [7u8; 4]);
+
+        // Quarantined: the model is not asked again, and nothing is reported as failed.
+        let rep = run(&opts(&lib), &backend, &mut |_| {}).unwrap();
+        assert_eq!((rep.described, rep.failed, rep.quarantined), (0, 0, 1));
+        assert_eq!(*calls.borrow(), MAX_ATTEMPTS);
+
+        // --force asks again; a good answer releases the asset and removes its picture.
+        let mut forced = opts(&lib);
+        forced.force = true;
+        let good = |_: &str, _: &[u8]| Ok(crate_item());
+        let fixed = Backend {
+            read_thumbnail: &read,
+            describe: &good,
+        };
+        assert_eq!(run(&forced, &fixed, &mut |_| {}).unwrap().described, 2);
+        assert!(!image.exists());
+        assert!(!std::fs::read_to_string(&record)
+            .unwrap()
+            .contains("SM_Barrel"));
+    }
+
+    #[test]
+    fn an_outage_or_a_broken_model_quarantines_nothing() {
+        let (_t, lib) = library();
+        let read = |_: &LibraryEntry, _: &str| Ok(Some(vec![7u8; 4]));
+        let down = |_: &str, _: &[u8]| Err(DescribeError::Service("connection refused".into()));
+        let junk = |_: &str, _: &[u8]| Err(DescribeError::Answer("junk".into()));
+        let mut limited = opts(&lib);
+        limited.limit = Some(1);
+        for _ in 0..=MAX_ATTEMPTS {
+            let b = Backend {
+                read_thumbnail: &read,
+                describe: &down,
+            };
+            assert_eq!(run(&opts(&lib), &b, &mut |_| {}).unwrap().quarantined, 0);
+            // Every answer of a full batch is junk: suspect the model, not the assets.
+            let b = Backend {
+                read_thumbnail: &read,
+                describe: &junk,
+            };
+            assert_eq!(run(&limited, &b, &mut |_| {}).unwrap().quarantined, 0);
+        }
+        assert!(!lib.join(quarantine::DIR).exists());
     }
 
     #[test]

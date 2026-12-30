@@ -25,7 +25,7 @@ fn main() -> ExitCode {
     match real_backend_run(&opts, &mut |l| println!("{l}")) {
         Ok(r) => {
             println!(
-                "done: {} pack(s), {} described, {} failed, {} without thumbnail, {} already done{}",
+                "done: {} pack(s), {} described, {} failed, {} without thumbnail, {} already done{}, {} quarantined",
                 r.packs,
                 r.described,
                 r.failed,
@@ -35,7 +35,8 @@ fn main() -> ExitCode {
                     format!(", {} planned", r.planned.len())
                 } else {
                     String::new()
-                }
+                },
+                r.quarantined
             );
             for p in &r.overlays_written {
                 println!("wrote {}", p.display());

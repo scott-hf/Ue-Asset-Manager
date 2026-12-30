@@ -212,28 +212,46 @@ pub fn parse_ollama_reply(reply: &Value) -> Result<VisionItem, String> {
     Err("the model's answer had no usable JSON".to_string())
 }
 
+/// Why one thumbnail got no description.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DescribeError {
+    /// The model answered, but not with something usable.
+    Answer(String),
+    /// No answer from the model: connection, timeout or an Ollama error.
+    Service(String),
+}
+
+impl std::fmt::Display for DescribeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (DescribeError::Answer(e) | DescribeError::Service(e)) = self;
+        f.write_str(e)
+    }
+}
+
 /// Describe one thumbnail with the vision model (blocking, up to [`REQUEST_TIMEOUT`]).
 pub fn describe_image(
     ollama_url: &str,
     model: &str,
     prompt: &str,
     image: &[u8],
-) -> Result<VisionItem, String> {
+) -> Result<VisionItem, DescribeError> {
     let url = format!("{}/api/generate", ollama_url.trim_end_matches('/'));
     let resp = http::post_json(
         &url,
         &[],
         &build_request(model, prompt, image),
         REQUEST_TIMEOUT,
-    )?;
+    )
+    .map_err(DescribeError::Service)?;
     if !resp.is_success() {
-        return Err(format!(
+        return Err(DescribeError::Service(format!(
             "Ollama answered HTTP {}: {}",
             resp.status,
             resp.text().chars().take(200).collect::<String>()
-        ));
+        )));
     }
-    parse_ollama_reply(&resp.json()?)
+    let reply = resp.json().map_err(DescribeError::Service)?;
+    parse_ollama_reply(&reply).map_err(DescribeError::Answer)
 }
 
 /// Words of a description for the search index (stopwords and digits dropped).

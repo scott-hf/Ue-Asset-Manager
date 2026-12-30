@@ -166,6 +166,10 @@ Describes each asset's own editor thumbnail with Ollama (`qwen3-vl:8b` on scott-
 `think:false`, 120 s timeout, failures skipped) into `<zip>.vision.json`; resumable; merged into tags and
 a searchable description when the catalog loads. Never run by the MCP server.
 
+An asset that fails in 3 runs is quarantined and no longer sent to the model. Its attempts, last error and
+thumbnail are in `<library>/vision_quarantine/`; delete its record there (or run `--force`) to retry it.
+Failures do not count when the model itself looks broken (nothing described in the run).
+
 ## Library API (for the GTK "Assets" page)
 
 `Catalog::load` / `from_entries` / `search(&SearchQuery)` / `find_asset` / `choose_pack`,

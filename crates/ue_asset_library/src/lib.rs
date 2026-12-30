@@ -42,3 +42,4 @@ pub use library::{scan_library, LibraryEntry};
 pub use name::{clean_name, clean_name_ranged};
 pub use sanitize::{sanitize_zip, sanitize_zip_with_options, SanitizeOptions, SanitizeOutcome};
 pub use sidecar::{Kind, Sidecar};
+pub use util::{rfc3339_utc, unix_secs};
