@@ -25,10 +25,10 @@ $wasHosted = $hosted -and (Test-HfServiceHosted 'ue-asset-enrich')
 # Stop a running wrapper through its stop file before replacing it.
 $stop = Join-Path $dst 'enrich.stop'
 # Match only a wrapper started with -File <dst>\run_enrich.ps1: a caller whose command text merely mentions
-# the script name (an ssh -Command probe) must not be killed.
+# the script name (an ssh -Command probe) must not be killed. The hf-services host starts it with forward slashes.
 function Get-EnrichWrapper {
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*-File*$dst\run_enrich.ps1*" }
+        Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)".Replace('/', '\') -like "*-File*$dst\run_enrich.ps1*" }
 }
 if (Get-EnrichWrapper) {
     New-Item -ItemType File -Force $stop | Out-Null
